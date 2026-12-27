@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapBooth ID — Aplikasi Photobooth Interaktif</title>
+
+  <!-- Memuat Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Memuat Google Fonts: Inter dan Playfair Display untuk aksen editorial/estetik -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,500&display=swap"
+    rel="stylesheet"
+  />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            studio: {
+              bg: '#F7F5F2',
+              surface: '#FFFFFF',
+              ink: '#1E1D1B',
+              muted: '#6E6A63',
+              line: '#E6E2DA',
+              accent: '#D95D39',
+              accentHover: '#BF4B29',
+            },
+          },
+          boxShadow: {
+            soft: '0 10px 30px -10px rgba(30, 29, 27, 0.08)',
+            strip: '0 20px 45px -15px rgba(30, 29, 27, 0.22)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Animasi flash layar saat jepretan berlangsung */
+    @keyframes cameraFlash {
+      0% {
+        opacity: 0.95;
+      }
+      100% {
+        opacity: 0;
+      }
+    }
+
+    .flash-active {
+      animation: cameraFlash 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Animasi pop halus untuk hitungan mundur */
+    @keyframes countdownPop {
+      0% {
+        transform: scale(0.65);
+        opacity: 0;
+      }
+      40% {
+        transform: scale(1.12);
+        opacity: 1;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 0.95;
+      }
+    }
+
+    .countdown-pop {
+      animation: countdownPop 0.85s ease-out forwards;
+    }
+
+    /* Filter CSS untuk live preview video & kanvas simulasi */
+    .filter-normal {
+      filter: none;
+    }
+    .filter-bw {
+      filter: grayscale(100%) contrast(1.08);
+    }
+    .filter-vintage {
+      filter: sepia(65%) contrast(0.95) brightness(0.98) saturate(0.85);
+    }
+    .filter-warm {
+      filter: saturate(1.25) brightness(1.05) sepia(18%);
+    }
+    .filter-cool {
+      filter: contrast(1.06) brightness(1.02) hue-rotate(-12deg) saturate(1.12);
+    }
+
+    /* Efek cermin (mirror) untuk kamera depan/simulasi */
+    .mirror-x {
+      transform: scaleX(-1);
+    }
+
+    /* Scrollbar halus pada panel */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d8d3c8;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-studio-bg text-studio-ink font-sans antialiased min-h-screen flex flex-col selection:bg-studio-accent/20 selection:text-studio-accent">
+
+  <!-- Lapisan Flash Layar Seluruh Viewport -->
+  <div
+    id="screenFlash"
+    class="pointer-events-none fixed inset-0 z-50 bg-white opacity-0 hidden"
+    aria-hidden="true"
+  ></div>
+
+  <!-- Toast / Notifikasi Non-Blocking (Pengganti alert) -->
+  <div
+    id="toastBanner"
+    class="fixed top-5 left-1/2 -translate-x-1/2 z-40 transition-all duration-300 opacity-0 -translate-y-4 pointer-events-none max-w-md w-[90%]"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="bg-studio-ink text-white px-4 py-3 rounded-2xl shadow-lg flex items-center gap-3 text-sm border border-white/10">
+      <span id="toastIcon" class="text-base shrink-0">✨</span>
+      <p id="toastMessage" class="font-medium leading-snug"></p>
+    </div>
+  </div>
+
+  <!-- Header Aplikasi -->
+  <header class="w-full border-b border-studio-line bg-studio-surface/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-studio-ink text-white flex items-center justify-center shrink-0 shadow-sm">
+          <!-- Ikon Kamera SVG -->
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <h1 class="font-serif text-lg sm:text-xl font-semibold tracking-tight truncate">SnapBooth</h1>
+            <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-studio-bg text-studio-muted border border-studio-line">
+              Studio ID
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Indikator Status Kamera & Tombol Ganti Kamera -->
+      <div class="flex items-center gap-2">
+        <span
+          id="cameraStatusBadge"
+          class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-studio-bg border border-studio-line text-studio-muted"
+        >
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span id="statusText">Menyiapkan kamera...</span>
+        </span>
+
+        <button
+          id="btnToggleMirror"
+          type="button"
+          aria-pressed="true"
+          title="Aktifkan atau nonaktifkan Mode Mirror (Cermin)"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-studio-ink text-white hover:bg-stone-800 active:scale-[0.98] border border-studio-ink transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+          </svg>
+          <span>Mirror:</span>
+          <span id="mirrorStateLabel" class="px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-bold">ON</span>
+        </button>
+
+        <button
+          id="btnSwitchCamera"
+          type="button"
+          title="Ganti Kamera (Depan / Belakang)"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-studio-bg hover:bg-studio-line/70 active:scale-[0.98] text-studio-ink border border-studio-line transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+          </svg>
+          <span class="hidden md:inline">Ganti Kamera</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+
+      <!-- KOLOM KIRI: Area Kamera / Studio & Kontrol Pengambilan Foto (7 kolom di desktop) -->
+      <section class="lg:col-span-7 space-y-5">
+        <!-- Kartu Viewfinder Kamera -->
+        <div class="bg-studio-surface rounded-3xl p-3 sm:p-4 border border-studio-line shadow-soft">
+          <div class="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-stone-900 flex items-center justify-center">
+
+            <!-- Video Live Stream Kamera -->
+            <video
+              id="webcamVideo"
+              autoplay
+              playsinline
+              muted
+              class="w-full h-full object-cover filter-normal mirror-x hidden"
+            ></video>
+
+            <!-- Kanvas Mode Simulasi (Jika Kamera Tidak Tersedia / Ditolak / Diaktifkan Manual) -->
+            <canvas
+              id="simulationCanvas"
+              class="w-full h-full object-cover filter-normal mirror-x hidden"
+            ></canvas>
+
+            <!-- Layar Fallback / Pilihan Aktifkan Mode Simulasi saat Kamera Gagal/Ditolak -->
+            <div
+              id="cameraFallbackOverlay"
+              class="absolute inset-0 bg-stone-900 text-white p-6 flex flex-col items-center justify-center text-center z-10"
+            >
+              <div class="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mb-3">
+                <svg class="w-6 h-6 text-amber-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
+                </svg>
+              </div>
+              <h2 class="text-base sm:text-lg font-semibold mb-1">Kamera Belum Aktif atau Tidak Terdeteksi</h2>
+              <p id="fallbackReasonText" class="text-xs sm:text-sm text-stone-300 max-w-sm mb-5 leading-relaxed">
+                Izinkan akses kamera di browser Anda, atau gunakan Mode Simulasi Studio untuk langsung mencoba fitur photobooth.
+              </p>
+              <div class="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  id="btnRetryCamera"
+                  type="button"
+                  class="px-4 py-2.5 rounded-xl bg-white text-stone-900 hover:bg-stone-100 text-xs sm:text-sm font-semibold transition cursor-pointer"
+                >
+                  Coba Akses Kamera
+                </button>
+                <button
+                  id="btnEnableSimulation"
+                  type="button"
+                  class="px-4 py-2.5 rounded-xl bg-studio-accent hover:bg-studio-accentHover text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+                >
+                  Pakai Mode Simulasi
+                </button>
+              </div>
+            </div>
+
+            <!-- Badge Mode Simulasi Aktif -->
+            <div
+              id="simBadge"
+              class="hidden absolute top-3 left-3 z-10 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-medium flex items-center gap-1.5 border border-white/15"
+            >
+              <span>🎭</span>
+              <span>Mode Simulasi Studio</span>
+            </div>
+
+            <!-- Indikator Progres Multi-Foto (mis. Foto 2 dari 4) -->
+            <div
+              id="shotProgressBadge"
+              class="hidden absolute top-3 right-3 z-10 px-3.5 py-1.5 rounded-full bg-studio-ink/80 backdrop-blur-md text-white text-xs font-semibold tracking-wide shadow"
+            >
+              Foto <span id="currentShotNum">1</span> / <span id="totalShotNum">4</span>
+            </div>
+
+            <!-- Overlay Hitung Mundur 3 Detik -->
+            <div
+              id="countdownOverlay"
+              class="hidden absolute inset-0 z-20 bg-black/35 backdrop-blur-[2px] flex flex-col items-center justify-center select-none"
+            >
+              <span
+                id="countdownNumber"
+                class="text-7xl sm:text-8xl font-bold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.45)] countdown-pop"
+              >
+                3
+              </span>
+              <span class="mt-2 text-xs sm:text-sm uppercase tracking-[0.2em] text-white/90 font-semibold">
+                Bersiap Senyum!
+              </span>
+            </div>
+
+            <!-- Thumbnail Mini Hasil Jepretan Sementara di Bawah Viewfinder -->
+            <div
+              id="liveThumbStrip"
+              class="hidden absolute bottom-3 left-3 right-3 z-10 flex items-center justify-center gap-2 pointer-events-none"
+            ></div>
+          </div>
+
+          <!-- Panel Pengaturan Mode & Filter -->
+          <div class="mt-4 space-y-4 px-1">
+            <!-- Baris 1: Mode Ambil Foto -->
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <label class="text-xs font-semibold uppercase tracking-wider text-studio-muted">
+                  Mode Pengambilan Foto
+                </label>
+                <span class="text-xs text-studio-muted" id="modeHintText">4 foto beruntun (Photostrip)</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  data-mode="single"
+                  class="mode-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-bg border-studio-line text-studio-ink hover:bg-studio-line/50"
+                >
+                  <span>🖼️</span>
+                  <span>Single</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="strip2"
+                  class="mode-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-bg border-studio-line text-studio-ink hover:bg-studio-line/50"
+                >
+                  <span>🎞️</span>
+                  <span>Strip (2)</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="strip3"
+                  class="mode-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-bg border-studio-line text-studio-ink hover:bg-studio-line/50"
+                >
+                  <span>🎞️</span>
+                  <span>Strip (3)</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="strip4"
+                  class="mode-btn active-mode py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-ink border-studio-ink text-white shadow-sm"
+                >
+                  <span>📸</span>
+                  <span>Strip (4)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Baris 2: Pilihan Filter Real-Time -->
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-studio-muted mb-2">
+                Filter Warna Real-Time
+              </label>
+              <div class="flex flex-wrap gap-2" id="filterButtonsGroup">
+                <button
+                  type="button"
+                  data-filter="normal"
+                  class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border bg-studio-ink text-white border-studio-ink transition cursor-pointer"
+                >
+                  Normal
+                </button>
+                <button
+                  type="button"
+                  data-filter="bw"
+                  class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border bg-studio-bg text-studio-ink border-studio-line hover:bg-studio-line/50 transition cursor-pointer"
+                >
+                  Hitam Putih (B&W)
+                </button>
+                <button
+                  type="button"
+                  data-filter="vintage"
+                  class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border bg-studio-bg text-studio-ink border-studio-line hover:bg-studio-line/50 transition cursor-pointer"
+                >
+                  Vintage / Sepia
+                </button>
+                <button
+                  type="button"
+                  data-filter="warm"
+                  class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border bg-studio-bg text-studio-ink border-studio-line hover:bg-studio-line/50 transition cursor-pointer"
+                >
+                  Cerah / Warm
+                </button>
+                <button
+                  type="button"
+                  data-filter="cool"
+                  class="filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border bg-studio-bg text-studio-ink border-studio-line hover:bg-studio-line/50 transition cursor-pointer"
+                >
+                  Cool / Retro
+                </button>
+              </div>
+            </div>
+
+            <!-- Tombol Utama Ambil Foto -->
+            <div class="pt-1 flex flex-col sm:flex-row gap-3">
+              <button
+                id="btnCapture"
+                type="button"
+                class="flex-1 py-3.5 px-6 rounded-2xl bg-studio-accent hover:bg-studio-accentHover active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-md shadow-studio-accent/25 transition flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+              >
+                <span class="w-3 h-3 rounded-full bg-white animate-pulse"></span>
+                <span id="captureBtnLabel">Mulai Ambil Foto (Timer 3s)</span>
+              </button>
+
+              <button
+                id="btnToggleSimManual"
+                type="button"
+                class="py-3.5 px-4 rounded-2xl bg-studio-bg hover:bg-studio-line/60 text-studio-ink font-medium text-xs sm:text-sm border border-studio-line transition cursor-pointer shrink-0"
+                title="Beralih antara kamera asli dan mode simulasi"
+              >
+                <span id="toggleSimLabel">Mode Simulasi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KOLOM KANAN: Pratinjau Hasil Photostrip / Foto, Kustomisasi Bingkai & Unduh (5 kolom di desktop) -->
+      <aside class="lg:col-span-5 space-y-5">
+        <div class="bg-studio-surface rounded-3xl p-4 sm:p-5 border border-studio-line shadow-soft">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base sm:text-lg font-semibold">Hasil & Kustomisasi</h2>
+              <p class="text-xs text-studio-muted">Atur bingkai, teks footer, lalu unduh PNG</p>
+            </div>
+            <span
+              id="resultStatusTag"
+              class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-studio-bg text-studio-muted border border-studio-line"
+            >
+              Menunggu Foto
+            </span>
+          </div>
+
+          <!-- Area Pratinjau Kanvas Hasil Akhir -->
+          <div class="bg-studio-bg rounded-2xl p-4 sm:p-6 border border-studio-line/80 flex flex-col items-center justify-center min-h-[340px]">
+            <!-- Placeholder Saat Belum Ada Foto -->
+            <div id="emptyResultState" class="text-center py-8 px-3">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-white border border-studio-line flex items-center justify-center mb-3 shadow-xs">
+                <svg class="w-7 h-7 text-studio-muted" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                </svg>
+              </div>
+              <p class="text-sm font-medium text-studio-ink">Belum ada foto yang diambil</p>
+              <p class="text-xs text-studio-muted mt-1 max-w-[240px] mx-auto">
+                Tekan tombol <strong>Mulai Ambil Foto</strong> di sebelah kiri untuk membuat photostrip atau single photo.
+              </p>
+            </div>
+
+            <!-- Kanvas Hasil Akhir (Render PNG) -->
+            <div id="outputWrapper" class="hidden w-full flex flex-col items-center">
+              <canvas
+                id="finalOutputCanvas"
+                class="max-w-full max-h-[460px] w-auto h-auto rounded-lg shadow-strip border border-black/5 transition-all duration-300"
+              ></canvas>
+            </div>
+          </div>
+
+          <!-- Pengaturan Bingkai & Teks Footer -->
+          <div class="mt-5 space-y-4">
+            <!-- Warna Bingkai -->
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-studio-muted mb-2">
+                Warna Bingkai
+              </label>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="frameColorGroup">
+                <button
+                  type="button"
+                  data-frame="white"
+                  class="frame-btn active-frame py-2 px-2.5 rounded-xl text-xs font-semibold border-2 border-studio-ink bg-white text-studio-ink flex items-center gap-2 transition cursor-pointer"
+                >
+                  <span class="w-3.5 h-3.5 rounded-full bg-white border border-stone-300 shrink-0"></span>
+                  <span>Putih</span>
+                </button>
+                <button
+                  type="button"
+                  data-frame="black"
+                  class="frame-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-studio-line bg-stone-900 text-white flex items-center gap-2 transition cursor-pointer"
+                >
+                  <span class="w-3.5 h-3.5 rounded-full bg-stone-950 border border-stone-600 shrink-0"></span>
+                  <span>Hitam</span>
+                </button>
+                <button
+                  type="button"
+                  data-frame="pink"
+                  class="frame-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-studio-line bg-[#FDE8EC] text-rose-950 flex items-center gap-2 transition cursor-pointer"
+                >
+                  <span class="w-3.5 h-3.5 rounded-full bg-[#F7C5D0] border border-rose-300 shrink-0"></span>
+                  <span>Pastel Pink</span>
+                </button>
+                <button
+                  type="button"
+                  data-frame="sage"
+                  class="frame-btn py-2 px-2.5 rounded-xl text-xs font-medium border border-studio-line bg-[#E5EFE7] text-emerald-950 flex items-center gap-2 transition cursor-pointer"
+                >
+                  <span class="w-3.5 h-3.5 rounded-full bg-[#B9D4BE] border border-emerald-300 shrink-0"></span>
+                  <span>Sage</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Input Teks Footer & Tanggal Acara -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="footerCaptionInput" class="block text-xs font-semibold text-studio-muted mb-1.5">
+                  Teks Footer / Judul Acara
+                </label>
+                <input
+                  id="footerCaptionInput"
+                  type="text"
+                  maxlength="42"
+                  value="Kenangan Seru Bareng"
+                  placeholder="Contoh: Sweet Seventeen / Liburan"
+                  class="w-full px-3 py-2 rounded-xl bg-studio-bg border border-studio-line focus:outline-none focus:border-studio-ink text-sm text-studio-ink transition"
+                />
+              </div>
+              <div>
+                <label for="footerDateInput" class="block text-xs font-semibold text-studio-muted mb-1.5">
+                  Tanggal Acara
+                </label>
+                <input
+                  id="footerDateInput"
+                  type="text"
+                  maxlength="28"
+                  placeholder="26 Des 2026"
+                  class="w-full px-3 py-2 rounded-xl bg-studio-bg border border-studio-line focus:outline-none focus:border-studio-ink text-sm text-studio-ink transition"
+                />
+              </div>
+            </div>
+
+            <!-- Tombol Aksi: Unduh PNG & Ulangi Sesi Foto -->
+            <div class="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                id="btnDownloadPng"
+                type="button"
+                disabled
+                class="py-3 px-4 rounded-xl bg-studio-ink hover:bg-stone-800 active:scale-[0.99] text-white font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                <span>Unduh Hasil (PNG)</span>
+              </button>
+
+              <button
+                id="btnRetakeSession"
+                type="button"
+                disabled
+                class="py-3 px-4 rounded-xl bg-studio-bg hover:bg-studio-line/70 active:scale-[0.99] text-studio-ink font-semibold text-sm border border-studio-line transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                </svg>
+                <span>Ulangi Sesi Foto</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+    </div>
+  </main>
+
+  <!-- Footer Ringkas -->
+  <footer class="border-t border-studio-line bg-studio-surface/60 py-4 text-center text-xs text-studio-muted">
+    <div class="max-w-6xl mx-auto px-4">
+      SnapBooth ID — Diproses langsung di perangkat Anda tanpa mengunggah foto ke server.
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * APLIKASI PHOTOBOOTH INTERAKTIF (SNAPBOOTH ID)
+     * Arsitektur:
+     * 1. Manajemen State Terpusat (kamera, mode, filter, bingkai, teks, hasil)
+     * 2. WebRTC getUserMedia + Ganti Kamera + Fallback / Mode Simulasi Kanvas
+     * 3. Alur Timer 3 Detik, Efek Flash Layar, & Pengambilan Foto Beruntun
+     * 4. Renderer Kanvas Photostrip & Single Photo dengan Bingkai & Footer Editabel
+     * 5. Ekspor PNG & Ulangi Sesi Foto
+     * =========================================================================
+     */
+
+    // --- 1. KONFIGURASI & STATE APLIKASI ---
+    const FILTER_CSS_MAP = {
+      normal: 'filter-normal',
+      bw: 'filter-bw',
+      vintage: 'filter-vintage',
+      warm: 'filter-warm',
+      cool: 'filter-cool',
+    };
+
+    const CANVAS_FILTER_MAP = {
+      normal: 'none',
+      bw: 'grayscale(100%) contrast(1.08)',
+      vintage: 'sepia(65%) contrast(0.95) brightness(0.98) saturate(0.85)',
+      warm: 'saturate(1.25) brightness(1.05) sepia(18%)',
+      cool: 'contrast(1.06) brightness(1.02) hue-rotate(-12deg) saturate(1.12)',
+    };
+
+    const FRAME_THEMES = {
+      white: {
+        name: 'Putih',
+        bg: '#FFFFFF',
+        textPrimary: '#1E1D1B',
+        textSecondary: '#78736A',
+        accentLine: '#E5E0D5',
+        photoBg: '#F2EFE9',
+      },
+      black: {
+        name: 'Hitam',
+        bg: '#141413',
+        textPrimary: '#FAF8F5',
+        textSecondary: '#A8A298',
+        accentLine: '#2C2B28',
+        photoBg: '#22211F',
+      },
+      pink: {
+        name: 'Pastel Pink',
+        bg: '#FCE7EC',
+        textPrimary: '#4A1D2B',
+        textSecondary: '#8C4A5E',
+        accentLine: '#F5C4D0',
+        photoBg: '#FFF5F7',
+      },
+      sage: {
+        name: 'Sage',
+        bg: '#E4EFE6',
+        textPrimary: '#1B3824',
+        textSecondary: '#4E7259',
+        accentLine: '#BCD3C1',
+        photoBg: '#F3F8F4',
+      },
+    };
+
+    const MODE_SHOT_COUNT = {
+      single: 1,
+      strip2: 2,
+      strip3: 3,
+      strip4: 4,
+    };
+
+    const state = {
+      stream: null,
+      facingMode: 'user', // 'user' (depan) atau 'environment' (belakang)
+      mirrorEnabled: true, // Mode Mirror (On / Off) diterapkan ke preview & hasil foto
+      isSimulation: false,
+      cameraReady: false,
+      isCapturing: false,
+      mode: 'strip4', // 'single' | 'strip2' | 'strip3' | 'strip4'
+      filter: 'normal', // 'normal' | 'bw' | 'vintage' | 'warm' | 'cool'
+      frame: 'white', // 'white' | 'black' | 'pink' | 'sage'
+      caption: 'Kenangan Seru Bareng',
+      eventDate: '',
+      capturedPhotos: [], // Array of HTMLCanvasElement / DataURL per jepretan
+      hasResult: false,
+      simAnimId: null,
+      simPoseIndex: 0,
+    };
+
+    // --- 2. REFERENSI ELEMEN DOM ---
+    const dom = {
+      webcamVideo: document.getElementById('webcamVideo'),
+      simulationCanvas: document.getElementById('simulationCanvas'),
+      cameraFallbackOverlay: document.getElementById('cameraFallbackOverlay'),
+      fallbackReasonText: document.getElementById('fallbackReasonText'),
+      simBadge: document.getElementById('simBadge'),
+      cameraStatusBadge: document.getElementById('cameraStatusBadge'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+
+      btnToggleMirror: document.getElementById('btnToggleMirror'),
+      mirrorStateLabel: document.getElementById('mirrorStateLabel'),
+      btnSwitchCamera: document.getElementById('btnSwitchCamera'),
+      btnRetryCamera: document.getElementById('btnRetryCamera'),
+      btnEnableSimulation: document.getElementById('btnEnableSimulation'),
+      btnToggleSimManual: document.getElementById('btnToggleSimManual'),
+      toggleSimLabel: document.getElementById('toggleSimLabel'),
+
+      modeBtns: document.querySelectorAll('.mode-btn'),
+      modeHintText: document.getElementById('modeHintText'),
+      filterBtns: document.querySelectorAll('.filter-btn'),
+
+      btnCapture: document.getElementById('btnCapture'),
+      captureBtnLabel: document.getElementById('captureBtnLabel'),
+
+      shotProgressBadge: document.getElementById('shotProgressBadge'),
+      currentShotNum: document.getElementById('currentShotNum'),
+      totalShotNum: document.getElementById('totalShotNum'),
+
+      countdownOverlay: document.getElementById('countdownOverlay'),
+      countdownNumber: document.getElementById('countdownNumber'),
+      screenFlash: document.getElementById('screenFlash'),
+      liveThumbStrip: document.getElementById('liveThumbStrip'),
+
+      resultStatusTag: document.getElementById('resultStatusTag'),
+      emptyResultState: document.getElementById('emptyResultState'),
+      outputWrapper: document.getElementById('outputWrapper'),
+      finalOutputCanvas: document.getElementById('finalOutputCanvas'),
+
+      frameBtns: document.querySelectorAll('.frame-btn'),
+      footerCaptionInput: document.getElementById('footerCaptionInput'),
+      footerDateInput: document.getElementById('footerDateInput'),
+      btnDownloadPng: document.getElementById('btnDownloadPng'),
+      btnRetakeSession: document.getElementById('btnRetakeSession'),
+
+      toastBanner: document.getElementById('toastBanner'),
+      toastIcon: document.getElementById('toastIcon'),
+      toastMessage: document.getElementById('toastMessage'),
+    };
+
+    // --- 3. UTILITAS UI & NOTIFIKASI ---
+    let toastTimeout = null;
+
+    function showToast(message, icon = '✨') {
+      if (toastTimeout) clearTimeout(toastTimeout);
+      dom.toastIcon.textContent = icon;
+      dom.toastMessage.textContent = message;
+
+      dom.toastBanner.classList.remove('opacity-0', '-translate-y-4', 'pointer-events-none');
+      dom.toastBanner.classList.add('opacity-100', 'translate-y-0');
+
+      toastTimeout = setTimeout(() => {
+        dom.toastBanner.classList.remove('opacity-100', 'translate-y-0');
+        dom.toastBanner.classList.add('opacity-0', '-translate-y-4', 'pointer-events-none');
+      }, 3200);
+    }
+
+    function formatDefaultIndonesianDate() {
+      try {
+        const now = new Date();
+        return now.toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+      } catch (err) {
+        return '2026';
+      }
+    }
+
+    function setCameraStatus(statusType, label) {
+      dom.statusText.textContent = label;
+      dom.statusDot.className = 'w-2 h-2 rounded-full';
+
+      if (statusType === 'live') {
+        dom.statusDot.classList.add('bg-emerald-500');
+      } else if (statusType === 'sim') {
+        dom.statusDot.classList.add('bg-indigo-500');
+      } else {
+        dom.statusDot.classList.add('bg-amber-500');
+      }
+    }
+
+    // --- 4. MANAJEMEN KAMERA WEBRTC & MODE SIMULASI ---
+    function stopCameraStream() {
+      if (state.stream) {
+        state.stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch (e) {
+            // Abaikan error saat menghentikan track
+          }
+        });
+        state.stream = null;
+      }
+      dom.webcamVideo.srcObject = null;
+      state.cameraReady = false;
+    }
+
+    function startSimulationLoop() {
+      stopSimulationLoop();
+      const canvas = dom.simulationCanvas;
+      const ctx = canvas.getContext('2d');
+
+      // Sesuaikan resolusi internal kanvas simulasi agar tajam
+      canvas.width = 960;
+      canvas.height = 720;
+
+      const poses = [
+        { label: 'POSE 1 • SENYUM CERIA', smile: 1.0, wave: -0.25, tint: '#FDE68A' },
+        { label: 'POSE 2 • GAYA SANTAI', smile: 0.75, wave: 0.2, tint: '#BAE6FD' },
+        { label: 'POSE 3 • EKSPRESI SERU', smile: 1.15, wave: -0.35, tint: '#FBCFE8' },
+        { label: 'POSE 4 • SALAM DAMAI', smile: 0.9, wave: 0.3, tint: '#BBF7D0' },
+      ];
+
+      let startTime = performance.now();
+
+      function renderFrame(now) {
+        const elapsed = (now - startTime) / 1000;
+        const pose = poses[state.simPoseIndex % poses.length];
+
+        // Latar belakang studio gradien lembut
+        const bgGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        bgGrad.addColorStop(0, '#FFFDF9');
+        bgGrad.addColorStop(0.55, pose.tint);
+        bgGrad.addColorStop(1, '#E7E2D8');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Dekorasi lingkaran studio lembut di latar
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.beginPath();
+        ctx.arc(170, 150, 110 + Math.sin(elapsed * 2) * 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(800, 560, 140 + Math.cos(elapsed * 1.8) * 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Label pose di bagian bawah kanvas simulasi agar tetap terbaca sesuai status mirror
+        ctx.save();
+        if (state.mirrorEnabled) {
+          ctx.scale(-1, 1);
+          ctx.fillStyle = 'rgba(30, 29, 27, 0.72)';
+          ctx.beginPath();
+          ctx.roundRect(-canvas.width + 24, canvas.height - 62, 280, 38, 12);
+          ctx.fill();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '600 14px Inter, sans-serif';
+          ctx.fillText(pose.label, -canvas.width + 40, canvas.height - 38);
+        } else {
+          ctx.fillStyle = 'rgba(30, 29, 27, 0.72)';
+          ctx.beginPath();
+          ctx.roundRect(24, canvas.height - 62, 280, 38, 12);
+          ctx.fill();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '600 14px Inter, sans-serif';
+          ctx.fillText(pose.label, 40, canvas.height - 38);
+        }
+        ctx.restore();
+
+        state.simAnimId = requestAnimationFrame(renderFrame);
+      }
+
+      state.simAnimId = requestAnimationFrame(renderFrame);
+    }
+
+    function stopSimulationLoop() {
+      if (state.simAnimId) {
+        cancelAnimationFrame(state.simAnimId);
+        state.simAnimId = null;
+      }
+    }
+
+    function activateSimulationMode(reasonMessage = null) {
+      stopCameraStream();
+      state.isSimulation = true;
+      state.cameraReady = true;
+
+      dom.webcamVideo.classList.add('hidden');
+      dom.cameraFallbackOverlay.classList.add('hidden');
+      dom.simulationCanvas.classList.remove('hidden');
+      dom.simBadge.classList.remove('hidden');
+
+      dom.toggleSimLabel.textContent = 'Kamera Asli';
+      setCameraStatus('sim', 'Mode Simulasi');
+      applyFilterToPreview();
+      startSimulationLoop();
+
+      if (reasonMessage) {
+        showToast(reasonMessage, '🎭');
+      }
+    }
+
+    async function initCamera() {
+      if (state.isCapturing) return;
+
+      stopSimulationLoop();
+      stopCameraStream();
+      state.isSimulation = false;
+      dom.simBadge.classList.add('hidden');
+      dom.toggleSimLabel.textContent = 'Mode Simulasi';
+      setCameraStatus('loading', 'Mengakses kamera...');
+
+      // Cek dukungan getUserMedia
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        dom.webcamVideo.classList.add('hidden');
+        dom.simulationCanvas.classList.add('hidden');
+        dom.cameraFallbackOverlay.classList.remove('hidden');
+        dom.fallbackReasonText.textContent =
+          'Browser ini tidak mendukung akses kamera langsung. Silakan gunakan Mode Simulasi untuk mencoba photobooth.';
+        setCameraStatus('warn', 'Tidak didukung');
+        return;
+      }
+
+      try {
+        const constraints = {
+          video: {
+            facingMode: { ideal: state.facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 960 },
+          },
+          audio: false,
+        };
+
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        state.stream = stream;
+        dom.webcamVideo.srcObject = stream;
+
+        await new Promise((resolve) => {
+          dom.webcamVideo.onloadedmetadata = () => resolve();
+        });
+
+        await dom.webcamVideo.play();
+
+        state.cameraReady = true;
+        dom.cameraFallbackOverlay.classList.add('hidden');
+        dom.simulationCanvas.classList.add('hidden');
+        dom.webcamVideo.classList.remove('hidden');
+
+        applyMirrorToPreview();
+        applyFilterToPreview();
+        const camLabel = state.facingMode === 'user' ? 'Kamera Depan Aktif' : 'Kamera Belakang Aktif';
+        setCameraStatus('live', camLabel);
+      } catch (err) {
+        console.warn('Akses kamera gagal:', err);
+        state.cameraReady = false;
+        dom.webcamVideo.classList.add('hidden');
+        dom.simulationCanvas.classList.add('hidden');
+        dom.cameraFallbackOverlay.classList.remove('hidden');
+
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          dom.fallbackReasonText.textContent =
+            'Izin kamera ditolak. Anda bisa mengizinkannya di pengaturan browser atau memakai Mode Simulasi.';
+          setCameraStatus('warn', 'Izin ditolak');
+        } else if (err && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+          dom.fallbackReasonText.textContent =
+            'Kamera tidak ditemukan pada perangkat ini. Silakan gunakan Mode Simulasi untuk mencoba photobooth.';
+          setCameraStatus('warn', 'Kamera tidak ada');
+        } else {
+          dom.fallbackReasonText.textContent =
+            'Kamera tidak dapat dibuka saat ini. Silakan coba lagi atau gunakan Mode Simulasi.';
+          setCameraStatus('warn', 'Kamera tidak aktif');
+        }
+      }
+    }
+
+    async function switchCamera() {
+      if (state.isCapturing) return;
+
+      if (state.isSimulation) {
+        state.simPoseIndex = (state.simPoseIndex + 1) % 4;
+        showToast('Pose simulasi diganti!', '🎭');
+        return;
+      }
+
+      state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+      await initCamera();
+    }
+
+    // --- 5. FILTER, MIRROR, MODE & KUSTOMISASI BINGKAI ---
+    function applyMirrorToPreview() {
+      [dom.webcamVideo, dom.simulationCanvas].forEach((el) => {
+        if (state.mirrorEnabled) {
+          el.classList.add('mirror-x');
+        } else {
+          el.classList.remove('mirror-x');
+        }
+      });
+
+      if (dom.btnToggleMirror && dom.mirrorStateLabel) {
+        dom.btnToggleMirror.setAttribute('aria-pressed', String(state.mirrorEnabled));
+        dom.mirrorStateLabel.textContent = state.mirrorEnabled ? 'ON' : 'OFF';
+
+        if (state.mirrorEnabled) {
+          dom.btnToggleMirror.className =
+            'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-studio-ink text-white hover:bg-stone-800 active:scale-[0.98] border border-studio-ink transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none';
+          dom.mirrorStateLabel.className = 'px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-bold';
+        } else {
+          dom.btnToggleMirror.className =
+            'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-studio-bg text-studio-ink hover:bg-studio-line/70 active:scale-[0.98] border border-studio-line transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none';
+          dom.mirrorStateLabel.className = 'px-1.5 py-0.5 rounded bg-studio-line text-studio-muted text-[11px] font-bold';
+        }
+      }
+    }
+
+    function toggleMirrorMode() {
+      if (state.isCapturing) return;
+      state.mirrorEnabled = !state.mirrorEnabled;
+      applyMirrorToPreview();
+      showToast(
+        state.mirrorEnabled ? 'Mode Mirror diaktifkan (ON)' : 'Mode Mirror dimatikan (OFF)',
+        '🪞'
+      );
+    }
+
+    function applyFilterToPreview() {
+      const cssClass = FILTER_CSS_MAP[state.filter] || 'filter-normal';
+      [dom.webcamVideo, dom.simulationCanvas].forEach((el) => {
+        Object.values(FILTER_CSS_MAP).forEach((cls) => el.classList.remove(cls));
+        el.classList.add(cssClass);
+      });
+    }
+
+    function setActiveFilter(filterKey) {
+      if (!FILTER_CSS_MAP[filterKey]) return;
+      state.filter = filterKey;
+
+      dom.filterBtns.forEach((btn) => {
+        const isSelected = btn.dataset.filter === filterKey;
+        btn.className = isSelected
+          ? 'filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border bg-studio-ink text-white border-studio-ink transition cursor-pointer'
+          : 'filter-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border bg-studio-bg text-studio-ink border-studio-line hover:bg-studio-line/50 transition cursor-pointer';
+      });
+
+      applyFilterToPreview();
+    }
+
+    function setActiveMode(modeKey) {
+      if (!MODE_SHOT_COUNT[modeKey] || state.isCapturing) return;
+      state.mode = modeKey;
+
+      dom.modeBtns.forEach((btn) => {
+        const isSelected = btn.dataset.mode === modeKey;
+        btn.className = isSelected
+          ? 'mode-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-ink border-studio-ink text-white shadow-sm'
+          : 'mode-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border transition cursor-pointer flex items-center justify-center gap-1.5 bg-studio-bg border-studio-line text-studio-ink hover:bg-studio-line/50';
+      });
+
+      const hints = {
+        single: '1 foto penuh dengan bingkai estetik',
+        strip2: '2 foto beruntun dalam format photostrip',
+        strip3: '3 foto beruntun dalam format photostrip',
+        strip4: '4 foto beruntun dalam format photostrip',
+      };
+      dom.modeHintText.textContent = hints[modeKey];
+    }
+
+    function setActiveFrame(frameKey) {
+      if (!FRAME_THEMES[frameKey]) return;
+      state.frame = frameKey;
+
+      dom.frameBtns.forEach((btn) => {
+        const key = btn.dataset.frame;
+        const isSelected = key === frameKey;
+        const baseStyleMap = {
+          white: 'bg-white text-studio-ink',
+          black: 'bg-stone-900 text-white',
+          pink: 'bg-[#FDE8EC] text-rose-950',
+          sage: 'bg-[#E5EFE7] text-emerald-950',
+        };
+        const borderClass = isSelected
+          ? 'border-2 border-studio-ink font-semibold ring-2 ring-studio-ink/15'
+          : 'border border-studio-line font-medium opacity-90 hover:opacity-100';
+
+        btn.className = `frame-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2 transition cursor-pointer ${borderClass} ${baseStyleMap[key]}`;
+      });
+
+      if (state.hasResult) {
+        renderFinalOutput();
+      }
+    }
+
+    // --- 6. TIMER 3 DETIK, EFEK FLASH & PENGAMBILAN FOTO ---
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function triggerScreenFlash() {
+      dom.screenFlash.classList.remove('hidden', 'flash-active');
+      // Paksa reflow agar animasi selalu terputar ulang
+      void dom.screenFlash.offsetWidth;
+      dom.screenFlash.classList.add('flash-active');
+
+      setTimeout(() => {
+        dom.screenFlash.classList.add('hidden');
+        dom.screenFlash.classList.remove('flash-active');
+      }, 480);
+    }
+
+    async function runCountdown(seconds = 3) {
+      dom.countdownOverlay.classList.remove('hidden');
+
+      for (let i = seconds; i >= 1; i--) {
+        dom.countdownNumber.textContent = String(i);
+        dom.countdownNumber.classList.remove('countdown-pop');
+        void dom.countdownNumber.offsetWidth;
+        dom.countdownNumber.classList.add('countdown-pop');
+        await sleep(1000);
+      }
+
+      dom.countdownOverlay.classList.add('hidden');
+    }
+
+    /**
+     * Mengambil 1 frame foto dari video atau kanvas simulasi,
+     * menerapkan filter aktif secara langsung pada kanvas snapshot.
+     */
+    function captureSingleFrameCanvas() {
+      const snapCanvas = document.createElement('canvas');
+      const targetW = 960;
+      const targetH = 720;
+      snapCanvas.width = targetW;
+      snapCanvas.height = targetH;
+
+      const ctx = snapCanvas.getContext('2d');
+      ctx.save();
+
+      // Terapkan filter warna aktif ke konteks kanvas
+      ctx.filter = CANVAS_FILTER_MAP[state.filter] || 'none';
+
+      if (state.isSimulation) {
+        // Hasil foto simulasi dibuat normal; mirror hanya untuk preview.
+        ctx.drawImage(dom.simulationCanvas, 0, 0, targetW, targetH);
+      } else if (state.cameraReady && dom.webcamVideo.videoWidth > 0) {
+        const vw = dom.webcamVideo.videoWidth;
+        const vh = dom.webcamVideo.videoHeight;
+        const targetRatio = targetW / targetH;
+        const videoRatio = vw / vh;
+
+        let sx = 0;
+        let sy = 0;
+        let sw = vw;
+        let sh = vh;
+
+        // Crop tengah agar rasio 4:3 rapi tanpa distorsi
+        if (videoRatio > targetRatio) {
+          sw = vh * targetRatio;
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vw / targetRatio;
+          sy = (vh - sh) / 2;
+        }
+
+        // Kamera depan maupun belakang disimpan tanpa efek mirror.
+        ctx.drawImage(dom.webcamVideo, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      } else {
+        // Fallback darurat jika stream tiba-tiba terputus
+        ctx.fillStyle = '#E7E2D8';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.fillStyle = '#1E1D1B';
+        ctx.font = '600 28px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('SnapBooth Studio', targetW / 2, targetH / 2);
+      }
+
+      ctx.restore();
+
+      // Hasil foto selalu normal. Pengaturan Mirror hanya memengaruhi preview.
+      return snapCanvas;
+    }
+
+    function updateLiveThumbnails() {
+      dom.liveThumbStrip.innerHTML = '';
+      if (state.capturedPhotos.length === 0) {
+        dom.liveThumbStrip.classList.add('hidden');
+        return;
+      }
+
+      dom.liveThumbStrip.classList.remove('hidden');
+      state.capturedPhotos.forEach((photoCanvas, idx) => {
+        const thumb = document.createElement('img');
+        thumb.src = photoCanvas.toDataURL('image/jpeg', 0.65);
+        thumb.alt = `Foto ${idx + 1}`;
+        thumb.className =
+          'w-12 h-9 sm:w-14 sm:h-10 object-cover rounded-lg border-2 border-white shadow-md bg-stone-800';
+        dom.liveThumbStrip.appendChild(thumb);
+      });
+    }
+
+    function setCaptureBusyState(busy) {
+      state.isCapturing = busy;
+      dom.btnCapture.disabled = busy;
+      dom.btnToggleMirror.disabled = busy;
+      dom.btnSwitchCamera.disabled = busy;
+      dom.btnToggleSimManual.disabled = busy;
+      dom.btnDownloadPng.disabled = busy || !state.hasResult;
+      dom.btnRetakeSession.disabled = busy || !state.hasResult;
+
+      dom.modeBtns.forEach((b) => {
+        b.disabled = busy;
+      });
+      dom.filterBtns.forEach((b) => {
+        b.disabled = busy;
+      });
+
+      dom.captureBtnLabel.textContent = busy
+        ? 'Sedang Mengambil Foto...'
+        : 'Mulai Ambil Foto (Timer 3s)';
+    }
+
+    async function handleStartCapture() {
+      if (state.isCapturing) return;
+
+      // Jika kamera belum siap, otomatis aktifkan mode simulasi agar alur tetap berjalan mulus
+      if (!state.cameraReady && !state.isSimulation) {
+        activateSimulationMode('Kamera belum aktif, otomatis beralih ke Mode Simulasi.');
+        await sleep(350);
+      }
+
+      const totalShots = MODE_SHOT_COUNT[state.mode] || 4;
+      state.capturedPhotos = [];
+      state.hasResult = false;
+      updateLiveThumbnails();
+
+      setCaptureBusyState(true);
+      dom.shotProgressBadge.classList.remove('hidden');
+      dom.totalShotNum.textContent = String(totalShots);
+
+      try {
+        for (let shot = 1; shot <= totalShots; shot++) {
+          dom.currentShotNum.textContent = String(shot);
+
+          // Ganti pose simulasi di setiap jepretan agar hasil strip bervariasi
+          if (state.isSimulation) {
+            state.simPoseIndex = (shot - 1) % 4;
+          }
+
+          await runCountdown(3);
+          triggerScreenFlash();
+
+          const photoCanvas = captureSingleFrameCanvas();
+          state.capturedPhotos.push(photoCanvas);
+          updateLiveThumbnails();
+
+          // Jeda singkat antar foto beruntun
+          if (shot < totalShots) {
+            await sleep(650);
+          }
+        }
+
+        state.hasResult = true;
+        renderFinalOutput();
+        showToast(
+          totalShots === 1
+            ? 'Foto berhasil diambil! Silakan kustomisasi atau unduh.'
+            : `${totalShots} foto berhasil disusun menjadi photostrip!`,
+          '🎉'
+        );
+      } catch (err) {
+        console.error('Terjadi kesalahan saat mengambil foto:', err);
+        showToast('Gagal menyelesaikan pengambilan foto. Coba lagi ya.', '⚠️');
+      } finally {
+        dom.countdownOverlay.classList.add('hidden');
+        dom.shotProgressBadge.classList.add('hidden');
+        setCaptureBusyState(false);
+      }
+    }
+
+    // --- 7. RENDERER KANVAS HASIL AKHIR (SINGLE & PHOTOSTRIP) ---
+    function renderFinalOutput() {
+      if (!state.hasResult || state.capturedPhotos.length === 0) {
+        dom.emptyResultState.classList.remove('hidden');
+        dom.outputWrapper.classList.add('hidden');
+        dom.resultStatusTag.textContent = 'Menunggu Foto';
+        dom.btnDownloadPng.disabled = true;
+        dom.btnRetakeSession.disabled = true;
+        return;
+      }
+
+      const theme = FRAME_THEMES[state.frame] || FRAME_THEMES.white;
+      const photos = state.capturedPhotos;
+      const isSingle = state.mode === 'single' || photos.length === 1;
+
+      const outCanvas = dom.finalOutputCanvas;
+      const ctx = outCanvas.getContext('2d');
+
+      const captionText = (state.caption || '').trim();
+      const dateText = (state.eventDate || '').trim();
+      const hasFooterText = Boolean(captionText || dateText);
+
+      if (isSingle) {
+        // Tata letak Single Photo dengan bingkai estetik & footer opsional
+        const photoW = 840;
+        const photoH = 630;
+        const padX = 48;
+        const padTop = 48;
+        const footerH = hasFooterText ? 128 : 56;
+
+        outCanvas.width = photoW + padX * 2;
+        outCanvas.height = padTop + photoH + footerH;
+
+        // Latar bingkai
+        ctx.fillStyle = theme.bg;
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+        // Bayangan / border halus di sekitar foto
+        ctx.fillStyle = theme.photoBg;
+        ctx.fillRect(padX, padTop, photoW, photoH);
+
+        ctx.drawImage(photos[0], padX, padTop, photoW, photoH);
+
+        // Teks footer
+        drawFooterOnCanvas(ctx, outCanvas.width, padTop + photoH, footerH, theme, captionText, dateText);
+      } else {
+        // Tata letak Photostrip vertikal (2, 3, atau 4 foto beruntun)
+        const photoW = 640;
+        const photoH = 480;
+        const sidePad = 44;
+        const topPad = 44;
+        const gapY = 24;
+        const footerH = hasFooterText ? 136 : 56;
+
+        const photosTotalHeight = photos.length * photoH + (photos.length - 1) * gapY;
+        outCanvas.width = photoW + sidePad * 2;
+        outCanvas.height = topPad + photosTotalHeight + footerH;
+
+        // Latar bingkai strip
+        ctx.fillStyle = theme.bg;
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+        // Gambar setiap foto beruntun
+        photos.forEach((photoCanvas, idx) => {
+          const yPos = topPad + idx * (photoH + gapY);
+          ctx.fillStyle = theme.photoBg;
+          ctx.fillRect(sidePad, yPos, photoW, photoH);
+          ctx.drawImage(photoCanvas, sidePad, yPos, photoW, photoH);
+        });
+
+        const footerStartY = topPad + photosTotalHeight;
+        drawFooterOnCanvas(ctx, outCanvas.width, footerStartY, footerH, theme, captionText, dateText);
+      }
+
+      dom.emptyResultState.classList.add('hidden');
+      dom.outputWrapper.classList.remove('hidden');
+      dom.resultStatusTag.textContent = isSingle
+        ? `Single • ${theme.name}`
+        : `Strip (${photos.length}) • ${theme.name}`;
+
+      dom.btnDownloadPng.disabled = false;
+      dom.btnRetakeSession.disabled = false;
+    }
+
+    function drawFooterOnCanvas(ctx, canvasWidth, startY, footerHeight, theme, caption, dateStr) {
+      const centerX = canvasWidth / 2;
+
+      if (caption && dateStr) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = theme.textPrimary;
+        ctx.font = 'italic 600 30px "Playfair Display", Georgia, serif';
+        ctx.fillText(caption, centerX, startY + 56, canvasWidth - 80);
+
+        ctx.fillStyle = theme.textSecondary;
+        ctx.font = '600 17px Inter, sans-serif';
+        ctx.fillText(dateStr.toUpperCase(), centerX, startY + 94, canvasWidth - 80);
+      } else if (caption) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = theme.textPrimary;
+        ctx.font = 'italic 600 32px "Playfair Display", Georgia, serif';
+        ctx.fillText(caption, centerX, startY + footerHeight / 2 + 10, canvasWidth - 80);
+      } else if (dateStr) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = theme.textSecondary;
+        ctx.font = '600 18px Inter, sans-serif';
+        ctx.fillText(dateStr.toUpperCase(), centerX, startY + footerHeight / 2 + 6, canvasWidth - 80);
+      } else {
+        // Garis dekoratif minimalis bila teks footer dikosongkan
+        ctx.strokeStyle = theme.accentLine;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(centerX - 36, startY + footerHeight / 2);
+        ctx.lineTo(centerX + 36, startY + footerHeight / 2);
+        ctx.stroke();
+      }
+    }
+
+    // --- 8. UNDUH PNG & ULANGI SESI FOTO ---
+    function handleDownloadPng() {
+      if (!state.hasResult) return;
+
+      try {
+        const dataUrl = dom.finalOutputCanvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        const prefix = state.mode === 'single' ? 'snapbooth-foto' : 'snapbooth-strip';
+        link.download = `${prefix}-${timestamp}.png`;
+        link.href = dataUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        showToast('Gambar PNG berhasil diunduh!', '📥');
+      } catch (err) {
+        console.error('Gagal mengunduh PNG:', err);
+        showToast('Tidak dapat mengunduh gambar. Coba klik kanan lalu simpan gambar.', '⚠️');
+      }
+    }
+
+    function handleRetakeSession() {
+      if (state.isCapturing) return;
+
+      state.capturedPhotos = [];
+      state.hasResult = false;
+      updateLiveThumbnails();
+      renderFinalOutput();
+      showToast('Sesi foto direset. Siap ambil foto baru!', '🔄');
+    }
+
+    // --- 9. INISIALISASI EVENT LISTENERS ---
+    function bindEvents() {
+      // Kamera, Mirror & Simulasi
+      dom.btnToggleMirror.addEventListener('click', toggleMirrorMode);
+      dom.btnSwitchCamera.addEventListener('click', switchCamera);
+      dom.btnRetryCamera.addEventListener('click', () => initCamera());
+      dom.btnEnableSimulation.addEventListener('click', () =>
+        activateSimulationMode('Mode Simulasi diaktifkan.')
+      );
+      dom.btnToggleSimManual.addEventListener('click', () => {
+        if (state.isSimulation) {
+          initCamera();
+        } else {
+          activateSimulationMode('Beralih ke Mode Simulasi.');
+        }
+      });
+
+      // Mode Pengambilan Foto
+      dom.modeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => setActiveMode(btn.dataset.mode));
+      });
+
+      // Filter Warna Real-Time
+      dom.filterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => setActiveFilter(btn.dataset.filter));
+      });
+
+      // Tombol Utama Ambil Foto
+      dom.btnCapture.addEventListener('click', handleStartCapture);
+
+      // Bingkai Warna
+      dom.frameBtns.forEach((btn) => {
+        btn.addEventListener('click', () => setActiveFrame(btn.dataset.frame));
+      });
+
+      // Teks Footer & Tanggal Acara (Live Update pada Kanvas Hasil)
+      dom.footerCaptionInput.addEventListener('input', (e) => {
+        state.caption = e.target.value;
+        if (state.hasResult) renderFinalOutput();
+      });
+
+      dom.footerDateInput.addEventListener('input', (e) => {
+        state.eventDate = e.target.value;
+        if (state.hasResult) renderFinalOutput();
+      });
+
+      // Unduh & Ulangi Sesi
+      dom.btnDownloadPng.addEventListener('click', handleDownloadPng);
+      dom.btnRetakeSession.addEventListener('click', handleRetakeSession);
+
+      // Bersihkan stream kamera saat halaman ditutup
+      window.addEventListener('beforeunload', () => {
+        stopCameraStream();
+        stopSimulationLoop();
+      });
+    }
+
+    // --- 10. STARTUP APLIKASI ---
+    document.addEventListener('DOMContentLoaded', () => {
+      const todayFormatted = formatDefaultIndonesianDate();
+      state.eventDate = todayFormatted;
+      dom.footerDateInput.value = todayFormatted;
+
+      applyMirrorToPreview();
+      setActiveMode('strip4');
+      setActiveFilter('normal');
+      setActiveFrame('white');
+      bindEvents();
+
+      // Coba akses kamera perangkat secara otomatis saat dimuat
+      initCamera();
+    });
+  </script>
+</body>
+</html>
